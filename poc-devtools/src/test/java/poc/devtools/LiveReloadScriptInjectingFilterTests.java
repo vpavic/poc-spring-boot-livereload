@@ -22,11 +22,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LiveReloadScriptInjectingFilterTests {
 
-	private static final String SCRIPT_ELEMENT = "<script src=\"/livereload.js?port=1234\"></script>";
+	private static final String SCRIPT_ELEMENT = "<script src=\"/livereload.js?port=&amp;path=livereload/test-id\"></script>";
 
 	private static final String HTML = "<!DOCTYPE html><html lang=\"en\"><head><title>test</title></head><body></body></html>";
 
-	private final LiveReloadScriptInjectingFilter filter = new LiveReloadScriptInjectingFilter(1234);
+	private final LiveReloadScriptInjectingFilter filter = new LiveReloadScriptInjectingFilter("test-id");
 
 	@ParameterizedTest
 	@ValueSource(strings = { "<html><head><title>test</title></head><body></body></html>",
@@ -154,7 +154,7 @@ class LiveReloadScriptInjectingFilterTests {
 		MockHttpServletResponse response = new MockHttpServletResponse();
 		this.filter.doFilter(request, response, writing(MediaType.TEXT_HTML_VALUE, HTML));
 		assertThat(response.getContentAsString())
-			.containsOnlyOnce("<head><script src=\"/ctx/livereload.js?port=1234\"></script>");
+			.containsOnlyOnce("<head><script src=\"/ctx/livereload.js?port=&amp;path=ctx/livereload/test-id\"></script>");
 	}
 
 	@Test
