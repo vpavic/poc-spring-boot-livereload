@@ -1,18 +1,17 @@
 package poc.devtools;
 
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.Servlet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.devtools.autoconfigure.DevToolsProperties;
 import org.springframework.boot.devtools.restart.Restarter;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ReactiveWebApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -27,8 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LiveReloadScriptInjectingFilterAutoConfigurationTests {
 
 	private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
-		.withConfiguration(AutoConfigurations.of(LiveReloadScriptInjectingFilterAutoConfiguration.class))
-		.withUserConfiguration(DevToolsPropertiesConfiguration.class);
+		.withConfiguration(AutoConfigurations.of(LiveReloadScriptInjectingFilterAutoConfiguration.class));
 
 	@BeforeEach
 	void initializeRestarter() {
@@ -41,22 +39,31 @@ class LiveReloadScriptInjectingFilterAutoConfigurationTests {
 	}
 
 	@Test
-	void givenLiveReloadEnabledThenShouldConfigureFilterAndScriptServlet() {
+	void givenLiveReloadEnabledThenShouldConfigureFilterAndServlets() {
 		this.contextRunner.withPropertyValues("spring.devtools.livereload.enabled=true").run((context) -> {
-			assertThat(context).hasSingleBean(LiveReloadScriptInjectingFilter.class);
-			String[] names = context.getBeanNamesForType(
-					ResolvableType.forClassWithGenerics(ServletRegistrationBean.class, LiveReloadScriptServlet.class));
-			assertThat(names).hasSize(1);
-			ServletRegistrationBean<?> registration = context.getBean(names[0], ServletRegistrationBean.class);
-			assertThat(registration.getServlet()).isInstanceOf(LiveReloadScriptServlet.class);
-			assertThat(registration.getUrlMappings()).containsExactly("/livereload.js");
+			assertThat(context).hasSingleBean(LiveReloadScriptInjectingFilter.class)
+				.hasSingleBean(LiveReloadConnections.class);
+			assertThat(servletRegistration(context, LiveReloadScriptServlet.class).getUrlMappings())
+				.containsExactly("/livereload.js");
+			assertThat(servletRegistration(context, LiveReloadEndpointServlet.class).getUrlMappings())
+				.containsExactly("/livereload/*");
 		});
 	}
 
+	private static ServletRegistrationBean<?> servletRegistration(ApplicationContext context,
+			Class<? extends Servlet> servletType) {
+		String[] names = context
+			.getBeanNamesForType(ResolvableType.forClassWithGenerics(ServletRegistrationBean.class, servletType));
+		assertThat(names).hasSize(1);
+		ServletRegistrationBean<?> registration = context.getBean(names[0], ServletRegistrationBean.class);
+		assertThat(registration.getServlet()).isInstanceOf(servletType);
+		return registration;
+	}
+
 	@Test
-	void givenCustomLiveReloadPortThenShouldUseItInScriptElement() {
+	void givenLiveReloadEnabledThenScriptElementShouldReferenceEndpointForCurrentInstance() {
 		this.contextRunner
-			.withPropertyValues("spring.devtools.livereload.enabled=true", "spring.devtools.livereload.port=1234")
+			.withPropertyValues("spring.devtools.livereload.enabled=true")
 			.run((context) -> {
 				MockHttpServletRequest request = new MockHttpServletRequest("GET", "/");
 				request.addHeader(HttpHeaders.ACCEPT, MediaType.TEXT_HTML_VALUE);
@@ -67,7 +74,8 @@ class LiveReloadScriptInjectingFilterAutoConfigurationTests {
 				};
 				context.getBean(LiveReloadScriptInjectingFilter.class).doFilter(request, response, filterChain);
 				assertThat(response.getContentAsString())
-					.isEqualTo("<html><head><script src=\"/livereload.js?port=1234\"></script></head></html>");
+					.isEqualTo("<html><head><script src=\"/livereload.js?port=&amp;path=livereload/"
+							+ context.getBean(LiveReloadConnections.class).getInstanceId() + "\"></script></head></html>");
 			});
 	}
 
@@ -89,7 +97,6 @@ class LiveReloadScriptInjectingFilterAutoConfigurationTests {
 	void givenReactiveWebApplicationThenShouldNotConfigureFilter() {
 		new ReactiveWebApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(LiveReloadScriptInjectingFilterAutoConfiguration.class))
-			.withUserConfiguration(DevToolsPropertiesConfiguration.class)
 			.withPropertyValues("spring.devtools.livereload.enabled=true")
 			.run((context) -> assertThat(context)
 				.doesNotHaveBean(LiveReloadScriptInjectingFilterAutoConfiguration.class));
@@ -108,12 +115,6 @@ class LiveReloadScriptInjectingFilterAutoConfigurationTests {
 		this.contextRunner.withClassLoader(new FilteredClassLoader("org.springframework.web.servlet"))
 			.withPropertyValues("spring.devtools.livereload.enabled=true")
 			.run((context) -> assertThat(context).hasSingleBean(LiveReloadScriptInjectingFilter.class));
-	}
-
-	@Configuration(proxyBeanMethods = false)
-	@EnableConfigurationProperties(DevToolsProperties.class)
-	static class DevToolsPropertiesConfiguration {
-
 	}
 
 }

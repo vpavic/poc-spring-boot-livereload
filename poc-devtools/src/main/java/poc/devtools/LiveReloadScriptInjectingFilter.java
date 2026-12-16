@@ -24,10 +24,10 @@ class LiveReloadScriptInjectingFilter extends OncePerRequestFilter {
 	private static final Pattern htmlHeadTagsPattern = Pattern
 			.compile("<html(?![^>]*/>)[^>]*>(\\s+)?(<head(?![^>]*/>)[^>]*>)?", Pattern.CASE_INSENSITIVE);
 
-	private final String scriptPath;
+	private final String instanceId;
 
-	LiveReloadScriptInjectingFilter(int liveReloadPort) {
-		this.scriptPath = LiveReloadScriptServlet.PATH + "?port=" + liveReloadPort;
+	LiveReloadScriptInjectingFilter(String instanceId) {
+		this.instanceId = instanceId;
 	}
 
 	@Override
@@ -96,12 +96,21 @@ class LiveReloadScriptInjectingFilter extends OncePerRequestFilter {
 		String content = new String(responseWrapper.getContentAsByteArray(), charset);
 		Matcher matcher = htmlHeadTagsPattern.matcher(content);
 		if (matcher.find()) {
-			String scriptElement = "<script src=\"" + request.getContextPath() + this.scriptPath + "\"></script>";
+			String scriptElement = scriptElement(request.getContextPath());
 			String modifiedContent = new StringBuilder(content).insert(matcher.end(), scriptElement).toString();
 			// copyBodyToResponse sets Content-Length based on the (byte) size of the cached content
 			responseWrapper.resetBuffer();
 			responseWrapper.getOutputStream().write(modifiedContent.getBytes(charset));
 		}
+	}
+
+	// blank port makes livereload.js connect to the port the script was loaded from, and its path option must not
+	// start with a slash
+	private String scriptElement(String contextPath) {
+		String endpointPath = (contextPath.isEmpty() ? "" : contextPath.substring(1) + "/")
+				+ LiveReloadEndpointServlet.PATH.substring(1) + "/" + this.instanceId;
+		return "<script src=\"" + contextPath + LiveReloadScriptServlet.PATH + "?port=&amp;path=" + endpointPath
+				+ "\"></script>";
 	}
 
 	/**
